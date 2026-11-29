@@ -39,6 +39,22 @@ To bypass in an emergency: `git commit --no-verify`. CI will still catch it.
 > (`scoop install lefthook` or `winget install evilmartians.lefthook`) and drop
 > the `uv run` prefix: `lefthook install`.
 
+## Common tasks
+
+| Command                          | What it does                                        |
+| -------------------------------- | --------------------------------------------------- |
+| `uv run ruff format .`           | Format.                                             |
+| `uv run ruff check --fix .`      | Lint and autofix.                                   |
+| `uv run ty check`                | Type check.                                         |
+| `uv run pytest`                  | Run tests. **Fails below 100% coverage.**           |
+| `uv run pytest --no-cov -k name` | Run a subset without the coverage gate.             |
+| `uv run pytest -m integration --no-cov` | Opt-in live/e2e suites (see `tests/integration/`). |
+| `uv run fastmcp inspect src/groupme_mcp_server/server.py:mcp` | See what FastMCP Gateway sees. |
+
+Coverage is enforced at **100%** (branch coverage included). If a line is
+genuinely untestable, exclude it deliberately with `# pragma: no cover` and say
+why in the PR — do not lower the threshold.
+
 ## Making a change
 
 1. Branch off `main`: `git switch -c feat/my-change`.
@@ -102,6 +118,25 @@ Horizon builds with `uv sync --frozen --no-dev`. Two consequences:
   exercises the real MCP protocol without a subprocess.
 - Warnings are errors (`filterwarnings = ["error"]`). If a dependency emits an
   unavoidable warning, add a targeted ignore with a comment, not a blanket one.
+
+## Deployment
+
+The maintainer's own server is deployed on
+[FastMCP Gateway](https://horizon.prefect.io) (formerly Prefect Horizon), which
+builds directly from this repository via its GitHub App. Other people deploy
+from [groupme-mcp-server-template](https://github.com/oddrationale/groupme-mcp-server-template)
+instead; see the README.
+
+- **Entrypoint:** `src/groupme_mcp_server/server.py:mcp`
+- **Dependencies:** installed with `uv sync --frozen --no-dev`, so `uv.lock`
+  must be committed and current or the build fails
+- **Environment variables:** registered in the Gateway UI
+  (`GROUPME_ACCESS_TOKEN` at minimum)
+- **Auth:** the Gateway's built-in OAuth — clients must present a bearer token
+
+The `production` target tracks `main` and deploys only after CI passes; every
+pull request gets its own preview deployment. There is no deploy step in GitHub
+Actions — CI gates quality and security, the Gateway does the shipping.
 
 ## Releasing
 
