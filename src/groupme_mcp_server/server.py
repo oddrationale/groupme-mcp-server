@@ -9,10 +9,11 @@ from __future__ import annotations
 from fastmcp import FastMCP
 
 from groupme_mcp_server.observability import configure_observability
-from groupme_mcp_server.settings import get_settings
+from groupme_mcp_server.settings import get_settings, warn_if_token_unusable
 from groupme_mcp_server.tools import register_all
 
 configure_observability(get_settings())
+warn_if_token_unusable(get_settings())
 
 INSTRUCTIONS = """\
 Tools for reading, searching, and writing GroupMe conversations (GroupMe API
