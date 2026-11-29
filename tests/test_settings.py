@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import pytest
 from pydantic import SecretStr, ValidationError
 
+from groupme_mcp_server import observability
 from groupme_mcp_server.errors import GroupMeAuthError
-from groupme_mcp_server.settings import Settings, get_settings
+from groupme_mcp_server.settings import Settings, get_settings, warn_if_token_unusable
 
 
 def test_defaults() -> None:
@@ -104,3 +106,39 @@ def test_is_frozen() -> None:
 
 def test_get_settings_is_cached() -> None:
     assert get_settings() is get_settings()
+
+
+@pytest.fixture
+def startup_log(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> pytest.LogCaptureFixture:
+    """Let caplog see the package's records, which normally stop at its own handler."""
+    monkeypatch.setattr(logging.getLogger(observability.LOGGER_NAME), "propagate", True)
+    caplog.set_level(logging.WARNING, logger=observability.LOGGER_NAME)
+    return caplog
+
+
+def test_startup_warns_when_token_missing(startup_log: pytest.LogCaptureFixture) -> None:
+    warn_if_token_unusable(Settings())
+    (record,) = startup_log.records
+    assert record.levelno == logging.WARNING
+    assert record.name == "groupme_mcp_server.settings"
+    assert record.getMessage() == (
+        "GroupMe access token is not configured. Set GROUPME_ACCESS_TOKEN — get a token at "
+        "https://dev.groupme.com (every tool call will fail until this is fixed)"
+    )
+
+
+def test_startup_warns_on_unsendable_token_without_leaking_it(
+    startup_log: pytest.LogCaptureFixture,
+) -> None:
+    token = "bad token-value"  # noqa: S105 - deliberately invalid, not a credential
+    warn_if_token_unusable(Settings(access_token=SecretStr(token)))
+    (record,) = startup_log.records
+    assert "cannot be sent" in record.getMessage()
+    assert token not in startup_log.text
+
+
+def test_startup_is_silent_with_a_usable_token(startup_log: pytest.LogCaptureFixture) -> None:
+    warn_if_token_unusable(Settings(access_token=SecretStr("valid-token")))
+    assert startup_log.records == []

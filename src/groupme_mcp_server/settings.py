@@ -12,6 +12,7 @@ injects these at runtime) or from a local ``.env`` file during development:
 
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from typing import Literal
 
@@ -24,6 +25,8 @@ LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 _TOKEN_CHAR_MIN = 0x21  # "!" — the first visible ASCII character
 _TOKEN_CHAR_MAX = 0x7E  # "~" — the last visible ASCII character
+
+_logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -84,6 +87,24 @@ class Settings(BaseSettings):
             )
             raise GroupMeAuthError(msg)
         return self.access_token
+
+
+def warn_if_token_unusable(settings: Settings) -> None:
+    """Log a startup warning when no usable access token is configured.
+
+    The server still starts without one (``fastmcp inspect`` and the hosted
+    build load it with no token), but every tool call would then fail, so
+    this says so on stderr at startup rather than at the first call. The
+    message is the one ``require_access_token`` raises, which never includes
+    the token itself.
+
+    Args:
+        settings: The runtime settings to check.
+    """
+    try:
+        settings.require_access_token()
+    except GroupMeAuthError as exc:
+        _logger.warning("%s (every tool call will fail until this is fixed)", exc)
 
 
 @lru_cache(maxsize=1)

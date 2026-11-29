@@ -8,18 +8,89 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
-An [MCP](https://modelcontextprotocol.io) server for
-[GroupMe](https://groupme.com), built with [FastMCP](https://gofastmcp.com).
+An [MCP](https://modelcontextprotocol.io) server that lets Claude, Cursor and
+other AI assistants read, search and send your [GroupMe](https://groupme.com)
+messages. Built with [FastMCP](https://gofastmcp.com).
 
 It is a set of **agentic tools, not an endpoint wrapper**: instead of mirroring
 the [GroupMe API v3](https://dev.groupme.com/docs/v3) route-for-route, each
-tool does one job an assistant actually needs — merging groups and DMs into a
-single inbox, paginating history with cursors, searching client-side because
-GroupMe has no search endpoint, and reporting honestly when a result is
+tool does one job an assistant actually needs, such as merging groups and DMs
+into a single inbox, paginating history with cursors, searching client-side
+because GroupMe has no search endpoint, and saying so when a result is
 truncated.
 
-> **Status: early.** Read, search/highlights, and the core write tools
-> (sending messages with images from any URL, likes) are implemented.
+Ask things like:
+
+- *"What did I miss in the Family group this week?"*
+- *"Did anyone mention the retreat date?"*
+- *"Reply to Sam's last message in Trip Planning: sounds good, I'm in."*
+- *"Post this photo to the Announcements topic."*
+
+## Get started
+
+There are two ways to run it. Both need your GroupMe access token.
+
+### 1. Get your GroupMe token
+
+Sign in at <https://dev.groupme.com>, click **Access Token** in the top right,
+and copy it. Treat it like a password: anyone who has it can read your chats
+and send messages as you.
+
+### 2a. Run it on your computer
+
+Best if you use a desktop client such as Claude Desktop, Claude Code or
+Cursor. The server runs locally over stdio through
+[uv](https://docs.astral.sh/uv/getting-started/installation/), and nothing
+leaves your machine except calls to GroupMe.
+
+Claude Code:
+
+```bash
+claude mcp add groupme -e GROUPME_ACCESS_TOKEN=your-token -- uvx groupme-mcp-server
+```
+
+Claude Desktop, Cursor and most other clients take the same JSON in their MCP
+settings:
+
+```json
+{
+  "mcpServers": {
+    "groupme": {
+      "command": "uvx",
+      "args": ["groupme-mcp-server"],
+      "env": {
+        "GROUPME_ACCESS_TOKEN": "your-token"
+      }
+    }
+  }
+}
+```
+
+If the token is missing or malformed, the server still starts but logs a
+warning on stderr saying what to fix.
+
+### 2b. Host your own on FastMCP Gateway
+
+Best if you want the same server from several devices, or from clients that
+only connect to remote MCP servers. [FastMCP Gateway](https://horizon.prefect.io)
+(formerly Prefect Horizon) hosts it for free on its personal tier, behind its
+own sign-in.
+
+Use the **[groupme-mcp-server-template](https://github.com/oddrationale/groupme-mcp-server-template)**
+repository:
+
+1. Click **Use this template** to create your own copy.
+2. Deploy that copy from <https://horizon.prefect.io> with entrypoint
+   `server.py:mcp`, **Authentication on**, and `GROUPME_ACCESS_TOKEN` set as an
+   environment variable.
+3. Add your server's `https://<name>.fastmcp.app/mcp` URL to your MCP client.
+
+Your copy updates itself: a daily workflow moves it to the newest release
+once it checks the server still loads, and the Gateway redeploys. The
+template's README has the details.
+
+Each deployment serves **one GroupMe account**, the one whose token it holds.
+There is no shared, multi-user server.
 
 ## Tools
 
@@ -99,46 +170,6 @@ server fetches a URL the caller chose, the download is locked down:
 The download happens only after the message text (and, for a topic, the
 topic) has been validated, so a send that would fail fetches nothing.
 
-## Connecting to the hosted server
-
-The server is deployed on
-[Prefect Horizon](https://gofastmcp.com/deployment/prefect-horizon) at:
-
-```
-https://groupme.fastmcp.app/mcp
-```
-
-The deployment is protected by Horizon's built-in auth: clients sign in via
-OAuth, and only users the deployment owner has authorized can connect —
-unauthenticated requests are rejected. Note that this is a single-tenant
-deployment (see [Security](#security)): every authorized client acts as the
-one GroupMe account whose token is configured on the server.
-
-## Running locally
-
-The package runs as a stdio MCP server. Get a GroupMe access token from
-<https://dev.groupme.com> (sign in and copy your access token), then:
-
-```bash
-GROUPME_ACCESS_TOKEN=... uvx groupme-mcp-server
-```
-
-Or configure an MCP client to launch it:
-
-```json
-{
-  "mcpServers": {
-    "groupme": {
-      "command": "uvx",
-      "args": ["groupme-mcp-server"],
-      "env": {
-        "GROUPME_ACCESS_TOKEN": "your-token-from-dev.groupme.com"
-      }
-    }
-  }
-}
-```
-
 ## Configuration
 
 Everything is configured through environment variables (`GROUPME_*` may also
@@ -156,31 +187,28 @@ come from a local `.env` file — see [`.env.example`](.env.example)).
 | `OTEL_SDK_DISABLED`            | *(unset)*                     | Set to `true`/`1` to keep tracing off even when an endpoint is set. |
 | `FASTMCP_LOG_LEVEL`            | `INFO`                        | Verbosity of FastMCP's own `fastmcp.*` loggers.                    |
 
-## Security
+## Security and privacy
 
-- **Single-tenant by design.** The server holds exactly one GroupMe token and
-  every tool acts as that token's owner — reading their conversations, posting
-  as them, liking as them. Anyone allowed to connect (locally, or through
-  Horizon's auth on the hosted deployment) gets that full identity; there is
-  no per-client GroupMe account mapping.
+- **One account per server.** A server holds exactly one GroupMe token, and
+  every tool acts as that token's owner: reading their conversations, posting
+  as them, liking as them. Anyone who can connect gets that full identity, so
+  keep a hosted server's authentication on.
 - **The token never crosses the MCP boundary.** Clients never send or receive
-  it: the token lives server-side, goes to GroupMe only as the
-  `X-Access-Token` request header (never in URLs), is excluded from tool
-  output and error messages, and is registered for redaction if OTel header
-  capture is enabled.
+  it. It goes to GroupMe only as the `X-Access-Token` request header (never in
+  URLs), is excluded from tool output and error messages, and is registered
+  for redaction if OTel header capture is enabled.
 - **Outbound image downloads are restricted.** Re-hosting an `image_url` is
-  the only time the server fetches a caller-chosen URL; it refuses private and
-  internal addresses, caps size and time, and never forwards the GroupMe
+  the only time the server fetches a caller-chosen URL; it refuses private
+  and internal addresses, caps size and time, and never forwards the GroupMe
   token (see [Images](#images)).
-- **Hosted-deployment caveat.** On Horizon, tool requests and responses pass
-  through Prefect's infrastructure and may appear in its request/payload
-  logs. Message content read or written through the hosted server is visible
-  to whoever operates the deployment; run the server locally if that is not
+- **A hosted server's traffic passes through the host.** On FastMCP Gateway,
+  tool requests and responses pass through Prefect's infrastructure and may
+  appear in its request logs. Run the server locally if that is not
   acceptable.
 
 Report vulnerabilities through
 [private vulnerability reporting](https://github.com/oddrationale/groupme-mcp-server/security/advisories/new),
-not public issues — see [SECURITY.md](SECURITY.md).
+not public issues. See [SECURITY.md](SECURITY.md).
 
 ## Observability
 
@@ -193,52 +221,11 @@ not public issues — see [SECURITY.md](SECURITY.md).
   HTTP requests get client spans via instrumented `httpx2` transports —
   without an endpoint everything no-ops.
 
-## Development
-
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.13+.
-
-```bash
-git clone https://github.com/oddrationale/groupme-mcp-server.git
-cd groupme-mcp-server
-uv sync --all-groups
-uv run lefthook install     # install the git hooks
-```
-
-Common tasks:
-
-| Command                          | What it does                                        |
-| -------------------------------- | --------------------------------------------------- |
-| `uv run ruff format .`           | Format.                                             |
-| `uv run ruff check --fix .`      | Lint and autofix.                                   |
-| `uv run ty check`                | Type check.                                         |
-| `uv run pytest`                  | Run tests. **Fails below 100% coverage.**           |
-| `uv run pytest --no-cov -k name` | Run a subset without the coverage gate.             |
-| `uv run pytest -m integration --no-cov` | Opt-in live/e2e suites (see `tests/integration/`). |
-| `uv run fastmcp inspect src/groupme_mcp_server/server.py:mcp` | See what Horizon sees. |
-
-Coverage is enforced at **100%** (branch coverage included). If a line is
-genuinely untestable, exclude it deliberately with `# pragma: no cover` and say
-why in the PR — do not lower the threshold.
-
-## Deployment
-
-The hosted server is deployed on [Prefect Horizon](https://horizon.prefect.io),
-which builds directly from this repository via its GitHub App.
-
-- **Entrypoint:** `src/groupme_mcp_server/server.py:mcp`
-- **Dependencies:** installed with `uv sync --frozen --no-dev`, so `uv.lock`
-  must be committed and current or the build fails
-- **Environment variables:** registered in the Horizon UI
-  (`GROUPME_ACCESS_TOKEN` at minimum)
-- **Auth:** Horizon's built-in OAuth — clients must present a bearer token
-
-The `production` target tracks `main` and deploys only after CI passes; every
-pull request gets its own preview deployment. There is no deploy step in GitHub
-Actions — CI gates quality and security, Horizon does the shipping.
-
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers
+setup, the local checks, testing, releases and how the maintainer's own
+deployment is built.
 
 ## License
 
