@@ -123,9 +123,10 @@ def test_startup_warns_when_token_missing(startup_log: pytest.LogCaptureFixture)
     (record,) = startup_log.records
     assert record.levelno == logging.WARNING
     assert record.name == "groupme_mcp_server.settings"
-    assert "GROUPME_ACCESS_TOKEN" in record.getMessage()
-    assert "https://dev.groupme.com" in record.getMessage()
-    assert "every tool call will fail" in record.getMessage()
+    assert record.getMessage() == (
+        "GroupMe access token is not configured. Set GROUPME_ACCESS_TOKEN — get a token at "
+        "https://dev.groupme.com (every tool call will fail until this is fixed)"
+    )
 
 
 def test_startup_warns_on_unsendable_token_without_leaking_it(
