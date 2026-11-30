@@ -7,6 +7,13 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Do not edit entries by hand — they are regenerated from commit history. See
 [CONTRIBUTING.md](CONTRIBUTING.md#releasing) for how a release is cut.
 
+## [0.5.0](https://github.com/oddrationale/groupme-mcp-server/compare/v0.4.0...v0.5.0) (2026-11-30)
+
+
+### Features
+
+* warn at startup without a token; rebuild the README ([#84](https://github.com/oddrationale/groupme-mcp-server/issues/84)) ([2c297c6](https://github.com/oddrationale/groupme-mcp-server/commit/2c297c691ff937047a91194c06ca56763c49fe7e))
+
 ## [0.4.0](https://github.com/oddrationale/groupme-mcp-server/compare/v0.3.0...v0.4.0) (2026-11-23)
 
 
