@@ -23,48 +23,13 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from groupme_mcp_server.client import GroupMeClient
-    from groupme_mcp_server.models import DirectChat, GroupId, Topic
+    from groupme_mcp_server.models import GroupId, Topic
 
 logger = logging.getLogger(__name__)
 
-_PAGE_SIZE = 50
-_MAX_GROUP_PAGES = 100  # safety valve against an upstream that never sends a short page
 _EXAMPLE = 'list_conversations(kind="all", limit=10)'
 _EMPTY_NOTE = "No conversations found for this account and kind filter."
 _TOPIC_CONCURRENCY = 4  # parallel topic lookups; gentle on GroupMe's rate limits
-
-
-async def _all_groups(client: GroupMeClient) -> list[Group]:
-    """Fetch every group page (up to a safety cap).
-
-    GroupMe documents ``/groups`` as paginated but does not promise any
-    ordering, so all pages must be seen before sorting locally - stopping
-    early could drop a recently active group that sits on a later page.
-    """
-    groups: list[Group] = []
-    for page in range(1, _MAX_GROUP_PAGES + 1):
-        batch = await client.list_groups(page=page, per_page=_PAGE_SIZE)
-        groups.extend(batch)
-        if len(batch) < _PAGE_SIZE:
-            break
-    return groups
-
-
-async def _all_chats(client: GroupMeClient, limit: int) -> list[DirectChat]:
-    """Fetch up to ``limit`` direct chats, stitching upstream pages as needed.
-
-    GroupMe documents ``/chats`` as sorted by most recent activity, so it is
-    safe to stop once ``limit`` chats are in hand.
-    """
-    chats: list[DirectChat] = []
-    page = 1
-    while len(chats) < limit:
-        batch = await client.list_chats(page=page, per_page=_PAGE_SIZE)
-        chats.extend(batch)
-        if len(batch) < _PAGE_SIZE:
-            break
-        page += 1
-    return chats
 
 
 async def _topics_by_group(
@@ -145,8 +110,8 @@ async def list_conversations(
     now = datetime.now(tz=UTC)
     detailed = response_format == "detailed"
     async with common.tool_client(_EXAMPLE) as client:
-        groups = await _all_groups(client) if kind != "dms" else []
-        chats = await _all_chats(client, limit) if kind != "groups" else []
+        groups = await common.all_groups(client) if kind != "dms" else []
+        chats = await common.all_chats(client, limit) if kind != "groups" else []
         merged = merge_conversations(groups, chats, limit)
         topics, failed = await _topics_by_group(client, [c for c in merged if isinstance(c, Group)])
     summaries = tuple(

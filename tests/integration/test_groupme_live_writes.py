@@ -333,6 +333,29 @@ async def test_list_conversations_shows_the_test_group_and_topic(
     assert topic["last_active"]
 
 
+# --- find_person -------------------------------------------------------------------------------
+
+
+async def test_find_person_finds_a_member_of_the_test_group(
+    live_group_id: GroupId, main_chat_ref: dict[str, str]
+) -> None:
+    # Looks up a name taken from the test group itself. Failure output stays
+    # free of other people's names and of the account's other group ids.
+    context = await call(
+        "get_conversation_context",
+        {"conversation": main_chat_ref, "response_format": "detailed"},
+    )
+    member = context["members"][0]
+    found = await call(
+        "find_person", {"name": member["nickname"], "limit": 50, "response_format": "detailed"}
+    )
+    person = next((p for p in found["people"] if p["user_id"] == member["user_id"]), None)
+    assert person is not None, "the test group member was not found by nickname"
+    in_test_group = any(g["group_id"] == live_group_id for g in person["shared_groups"])
+    assert in_test_group, "the match does not list the test group"
+    assert found["groups_checked"] >= 1
+
+
 # --- refusals ---------------------------------------------------------------------------------
 
 
