@@ -341,6 +341,26 @@ def ensure_single_cursor(*cursors: object) -> None:
         raise ValueError(msg)
 
 
+def last_activity(conversation: Group | DirectChat | Topic) -> datetime | None:
+    """Determine when a conversation last saw message activity.
+
+    The last message's timestamp is preferred over ``updated_at`` because
+    GroupMe bumps ``updated_at`` for metadata changes too; using the message
+    time keeps ordering and ``last_active`` consistent with the displayed
+    last-message preview.
+
+    Args:
+        conversation: A group, direct chat, or topic.
+
+    Returns:
+        The preview message's timestamp, falling back to ``updated_at``, or
+        ``None`` when neither is known.
+    """
+    if conversation.preview is not None and conversation.preview.created_at is not None:
+        return conversation.preview.created_at
+    return conversation.updated_at
+
+
 def optional_epoch(value: object) -> datetime | None:
     """Convert an optional Unix timestamp to an aware UTC datetime.
 

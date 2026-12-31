@@ -7,6 +7,8 @@ transport) and the mapping from the typed error hierarchy to actionable
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
@@ -24,9 +26,11 @@ from groupme_mcp_server.models import TopicRef
 from groupme_mcp_server.settings import get_settings
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator
+    from collections.abc import AsyncGenerator, Sequence
 
-    from groupme_mcp_server.models import DirectChat, Group, GroupId, GroupRef
+    from groupme_mcp_server.models import DirectChat, Group, GroupId, GroupRef, Topic
+
+logger = logging.getLogger(__name__)
 
 READ_ONLY_ANNOTATIONS: dict[str, bool] = {
     "read_only_hint": True,
@@ -65,13 +69,14 @@ TOPIC_NOT_FOUND_DETAIL = (
 
 
 _PAGE_SIZE = 50
+_TOPIC_CONCURRENCY = 4  # parallel topic lookups; gentle on GroupMe's rate limits
 _MAX_PAGES = 100  # safety valve against an upstream that never sends a short page
 
 LISTING_CAP = _PAGE_SIZE * _MAX_PAGES
 """Most groups, or direct chats, one listing fetches."""
 
 
-async def all_groups(client: GroupMeClient) -> list[Group]:
+async def all_groups(client: GroupMeClient, *, omit_memberships: bool = False) -> list[Group]:
     """Fetch every group page (up to a safety cap).
 
     GroupMe documents ``/groups`` as paginated but does not promise any
@@ -80,13 +85,16 @@ async def all_groups(client: GroupMeClient) -> list[Group]:
 
     Args:
         client: Open GroupMe client.
+        omit_memberships: Skip the (large) member lists.
 
     Returns:
-        The account's groups, with their members, at most ``LISTING_CAP``.
+        The account's groups, at most ``LISTING_CAP``.
     """
     groups: list[Group] = []
     for page in range(1, _MAX_PAGES + 1):
-        batch = await client.list_groups(page=page, per_page=_PAGE_SIZE)
+        batch = await client.list_groups(
+            page=page, per_page=_PAGE_SIZE, omit_memberships=omit_memberships
+        )
         groups.extend(batch)
         if len(batch) < _PAGE_SIZE:
             break
@@ -115,6 +123,41 @@ async def all_chats(client: GroupMeClient, limit: int = LISTING_CAP) -> list[Dir
             break
         page += 1
     return chats
+
+
+async def topics_by_group(
+    client: GroupMeClient, groups: Sequence[Group]
+) -> tuple[dict[GroupId, list[Topic]], list[str]]:
+    """Fetch the topics of every listed group that has any.
+
+    Only groups GroupMe reports as having topics are queried, so the cost is
+    one request per such group. Topic discovery relies on an
+    undocumented endpoint, so a failure for one group is reported, never
+    allowed to fail the whole listing.
+
+    Args:
+        client: Open GroupMe client.
+        groups: The groups being listed.
+
+    Returns:
+        Topics keyed by parent group id, and the names of groups whose topics
+        could not be loaded.
+    """
+    gate = asyncio.Semaphore(_TOPIC_CONCURRENCY)
+
+    async def fetch(group: Group) -> list[Topic] | None:
+        async with gate:
+            try:
+                return await client.list_topics(group.id)
+            except GroupMeApiError as exc:
+                logger.warning("Could not load topics of group %s: %s", group.id, exc)
+                return None
+
+    parents = [group for group in groups if group.topic_count > 0]
+    results = await asyncio.gather(*(fetch(group) for group in parents))
+    topics = {g.id: r for g, r in zip(parents, results, strict=True) if r is not None}
+    failed = [g.name for g, r in zip(parents, results, strict=True) if r is None]
+    return topics, failed
 
 
 def message_group_id(conversation: GroupRef | TopicRef) -> GroupId:

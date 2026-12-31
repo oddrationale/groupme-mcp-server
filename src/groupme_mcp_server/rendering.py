@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal
 # LeaderboardPeriod is a pydantic field annotation below, so it must exist at
 # runtime even though it is "only" a type.
 from groupme_mcp_server.models import (
+    ConversationRef,
     DirectRef,
     Group,
     GroupMeModel,
@@ -26,6 +27,7 @@ from groupme_mcp_server.models import (
     MentionsAttachment,
     ReplyAttachment,
     TopicRef,
+    last_activity,
 )
 
 if TYPE_CHECKING:
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
     )
     from groupme_mcp_server.people import Person
     from groupme_mcp_server.search import SearchScan
+    from groupme_mcp_server.search_all import ConversationScan
 
 ResponseFormat = Literal["concise", "detailed"]
 """How much detail a tool should include in its result."""
@@ -232,6 +235,53 @@ class MessageSearchPage(GroupMeModel):
     note: str | None = None
 
 
+class ConversationMatches(GroupMeModel):
+    """One conversation's matches in a ``search_all_conversations`` result.
+
+    ``conversation`` is the reference the other tools take. ``matches`` is
+    newest first; ``more_may_exist`` is set when the search of this
+    conversation stopped before reaching its oldest message.
+    """
+
+    name: str
+    conversation: ConversationRef
+    matches: tuple[MessageView, ...]
+    more_may_exist: bool = False
+
+
+class SearchedConversation(GroupMeModel):
+    """How far ``search_all_conversations`` got in one conversation.
+
+    ``searched_back_to`` is the age of the oldest message examined, and
+    ``error`` says why a search was cut short or never started.
+    """
+
+    name: str
+    conversation: ConversationRef
+    messages_scanned: int
+    oldest_message_reached: bool
+    searched_back_to: str | None = None
+    error: str | None = None
+
+
+class AllConversationsSearchPage(GroupMeModel):
+    """The result of ``search_all_conversations``.
+
+    ``results`` holds only conversations with matches; ``searched`` accounts
+    for every conversation tried. ``complete`` is true only when the entire
+    history of every conversation in scope was examined, so an empty result
+    means it was never said there. Anything less is explained in ``note``.
+    """
+
+    results: tuple[ConversationMatches, ...]
+    total_matches: int
+    messages_scanned: int
+    searched: tuple[SearchedConversation, ...]
+    conversations_not_searched: int
+    complete: bool
+    note: str | None = None
+
+
 class SharedGroup(GroupMeModel):
     """One group in a ``find_person`` match.
 
@@ -389,26 +439,6 @@ def describe_attachment(attachment: Attachment) -> str:
     return f"[{attachment.type} attachment]"
 
 
-def last_activity(conversation: Group | DirectChat | Topic) -> datetime | None:
-    """Determine when a conversation last saw message activity.
-
-    The last message's timestamp is preferred over ``updated_at`` because
-    GroupMe bumps ``updated_at`` for metadata changes too; using the message
-    time keeps ordering and ``last_active`` consistent with the displayed
-    last-message preview.
-
-    Args:
-        conversation: A group, direct chat, or topic.
-
-    Returns:
-        The preview message's timestamp, falling back to ``updated_at``, or
-        ``None`` when neither is known.
-    """
-    if conversation.preview is not None and conversation.preview.created_at is not None:
-        return conversation.preview.created_at
-    return conversation.updated_at
-
-
 def sort_conversations(conversations: Iterable[Group | DirectChat]) -> list[Group | DirectChat]:
     """Order conversations by recency, most recently active first.
 
@@ -416,7 +446,7 @@ def sort_conversations(conversations: Iterable[Group | DirectChat]) -> list[Grou
         conversations: Groups and direct chats, in any order.
 
     Returns:
-        A new list sorted by [`last_activity`][groupme_mcp_server.rendering.last_activity]
+        A new list sorted by [`last_activity`][groupme_mcp_server.models.last_activity]
         descending; conversations with no known activity sort last.
     """
 
@@ -476,7 +506,7 @@ def sort_topics(topics: Iterable[Topic]) -> list[Topic]:
 
     Returns:
         A new list sorted by
-        [`last_activity`][groupme_mcp_server.rendering.last_activity]
+        [`last_activity`][groupme_mcp_server.models.last_activity]
         descending; topics with no known activity sort last.
     """
 
@@ -804,6 +834,112 @@ def build_search_page(
         oldest_message_reached=scan.oldest_reached,
         next_before_id=(str(scan.last_scanned_id) if scan.last_scanned_id is not None else None),
         note=search_note(scan, limit),
+    )
+
+
+def all_search_note(
+    scans: Sequence[ConversationScan],
+    *,
+    not_searched: int,
+    failed_topic_groups: Sequence[str],
+) -> str | None:
+    """Explain everything a cross-conversation search did not cover.
+
+    Args:
+        scans: How each conversation's scan ended.
+        not_searched: Conversations left out by ``max_conversations``.
+        failed_topic_groups: Groups whose topics could not be listed.
+
+    Returns:
+        The note, or ``None`` when there were matches and nothing was missed.
+    """
+    notes: list[str] = []
+    partial = sum(s.error is None and not s.scan.oldest_reached for s in scans)
+    failed = [s.target.name for s in scans if s.error is not None]
+    if partial:
+        notes.append(
+            f"Older history was NOT searched in {partial} of {len(scans)} conversation(s); "
+            "use search_messages to go further back in one."
+        )
+    if not_searched:
+        notes.append(
+            f"{not_searched} less recently active conversation(s) were NOT searched; raise "
+            "max_conversations, or name them in conversations."
+        )
+    if failed:
+        notes.append(f"The search failed or was cut short in: {', '.join(failed)}.")
+    if failed_topic_groups:
+        notes.append(
+            "Topics could not be listed, so were NOT searched, for: "
+            f"{', '.join(failed_topic_groups)}."
+        )
+    if not any(s.scan.matches for s in scans):
+        notes.insert(
+            0,
+            "No messages matched in the history searched."
+            if notes
+            else "No messages matched; the entire history of every conversation was searched.",
+        )
+    return " ".join(notes) or None
+
+
+def build_all_search_page(
+    scans: Sequence[ConversationScan],
+    *,
+    not_searched: int,
+    failed_topic_groups: Sequence[str],
+    now: datetime,
+    detailed: bool,
+) -> AllConversationsSearchPage:
+    """Assemble the ``search_all_conversations`` result.
+
+    Args:
+        scans: How each conversation's scan ended, in display order.
+        not_searched: Conversations left out by ``max_conversations``.
+        failed_topic_groups: Groups whose topics could not be listed.
+        now: The current (aware) time, for relative ages.
+        detailed: Include the detailed-only message fields.
+
+    Returns:
+        The page: matches by conversation plus full coverage accounting.
+    """
+    return AllConversationsSearchPage(
+        results=tuple(
+            ConversationMatches(
+                name=s.target.name,
+                conversation=s.target.ref,
+                matches=tuple(message_view(m, now, detailed=detailed) for m in s.scan.matches),
+                more_may_exist=not s.scan.oldest_reached,
+            )
+            for s in scans
+            if s.scan.matches
+        ),
+        total_matches=sum(len(s.scan.matches) for s in scans),
+        messages_scanned=sum(s.scan.scanned for s in scans),
+        searched=tuple(
+            SearchedConversation(
+                name=s.target.name,
+                conversation=s.target.ref,
+                messages_scanned=s.scan.scanned,
+                oldest_message_reached=s.scan.oldest_reached,
+                searched_back_to=(
+                    relative_age(s.scan.last_scanned_at, now)
+                    if s.scan.last_scanned_at is not None
+                    else None
+                ),
+                error=s.error,
+            )
+            for s in scans
+        ),
+        conversations_not_searched=not_searched,
+        complete=(
+            not not_searched
+            and not failed_topic_groups
+            and all(s.error is None and s.scan.oldest_reached for s in scans)
+        ),
+        note=all_search_note(
+            scans, not_searched=not_searched, failed_topic_groups=failed_topic_groups
+        ),
     )
 
 

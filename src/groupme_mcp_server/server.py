@@ -27,12 +27,12 @@ not contain its topics' messages: address a topic as {"kind": "topic",
 the user id a direct message needs, even for someone the user has never
 messaged. From there, read history with read_messages (oldest first,
 next_before_id cursor), orient yourself in one group or topic with
-get_conversation_context, find specific messages with search_messages, and
-catch up on a busy group or topic with get_highlights; write with
-send_message (each call posts a new message) and react_to_message
-(like/unlike, ids from read_messages' detailed format). Read tools accept
-response_format="concise" (default, human-readable) or "detailed" (full ids
-and metadata).
+get_conversation_context, find specific messages with search_messages (or
+search_all_conversations when the chat is unknown), and catch up on a busy
+group or topic with get_highlights; write with send_message (each call posts
+a new message) and react_to_message (like/unlike, ids from read_messages'
+detailed format). Read tools accept response_format="concise" (default,
+human-readable) or "detailed" (full ids and metadata).
 """
 
 mcp: FastMCP = FastMCP(name="groupme-mcp-server", instructions=INSTRUCTIONS)

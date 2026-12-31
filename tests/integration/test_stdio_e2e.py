@@ -30,6 +30,7 @@ _EXPECTED_TOOLS = frozenset(
         "list_conversations",
         "react_to_message",
         "read_messages",
+        "search_all_conversations",
         "search_messages",
         "send_message",
     }

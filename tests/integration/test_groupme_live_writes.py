@@ -333,6 +333,34 @@ async def test_list_conversations_shows_the_test_group_and_topic(
     assert topic["last_active"]
 
 
+# --- search_all_conversations ------------------------------------------------------------------
+
+
+async def test_search_all_finds_a_message_in_the_named_chats_only(
+    main_chat_ref: dict[str, str], topic_ref: dict[str, str]
+) -> None:
+    # Names both test conversations, so no other chat's messages are read.
+    tag = new_tag()
+    await call("send_message", {"conversation": topic_ref, "text": f"{tag} everywhere"})
+
+    async def search() -> dict[str, Any] | None:
+        page = await call(
+            "search_all_conversations",
+            {
+                "query": tag,
+                "conversations": [main_chat_ref, topic_ref],
+                "max_messages_per_conversation": 20,
+            },
+        )
+        return page if page["total_matches"] else None
+
+    page = await eventually(search, "the tagged message in a search of both test chats")
+    (result,) = page["results"]
+    assert result["conversation"] == topic_ref
+    assert len(page["searched"]) == 2
+    assert all(entry["error"] is None for entry in page["searched"])
+
+
 # --- find_person -------------------------------------------------------------------------------
 
 

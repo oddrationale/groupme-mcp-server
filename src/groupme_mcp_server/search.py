@@ -11,6 +11,8 @@ Nothing here performs IO.
 
 from __future__ import annotations
 
+# datetime is a pydantic field annotation below, so it must exist at runtime.
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from groupme_mcp_server.models import GroupMeModel, Message, MessageId
@@ -39,12 +41,14 @@ class SearchScan(GroupMeModel):
     ``last_scanned_id`` is the id of the last message actually examined —
     the ``before_id`` cursor for continuing the scan; messages after it were
     never looked at, even if they arrived on an already-fetched page.
+    ``last_scanned_at`` is when that message was sent: how far back the scan got.
     """
 
     matches: tuple[Message, ...] = ()
     scanned: int = 0
     oldest_reached: bool = False
     last_scanned_id: MessageId | None = None
+    last_scanned_at: datetime | None = None
 
 
 def validate_search_filters(filters: SearchFilters) -> None:
@@ -120,9 +124,11 @@ def apply_search_page(
     matches = list(scan.matches)
     examined = 0
     last_scanned_id = scan.last_scanned_id
+    last_scanned_at = scan.last_scanned_at
     for message in page[: max_messages_scanned - scan.scanned]:
         examined += 1
         last_scanned_id = message.id
+        last_scanned_at = message.created_at
         if message_matches(message, filters):
             matches.append(message)
             if len(matches) >= limit:
@@ -137,6 +143,7 @@ def apply_search_page(
             or (whole_page_examined and requested is not None and len(page) < requested)
         ),
         last_scanned_id=last_scanned_id,
+        last_scanned_at=last_scanned_at,
     )
 
 

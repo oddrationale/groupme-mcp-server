@@ -101,6 +101,7 @@ There is no shared, multi-user server.
 | `read_messages`            | Read one group, topic, or DM, oldest first, with a `next_before_id` cursor. |
 | `get_conversation_context` | One group's (or topic's) metadata, member list, and recent messages in a single call. |
 | `search_messages`          | Search a conversation's history client-side (GroupMe has no search API), with honest scan accounting. |
+| `search_all_conversations` | Search recent history across the most recently active chats, grouped by conversation, saying what was and wasn't covered. |
 | `get_highlights`           | A group's or topic's top-liked messages for a day/week/month plus a member summary. |
 | `send_message`             | Post to a group, topic, or DM, optionally as a reply or with an image from any public URL. |
 | `react_to_message`         | Like or unlike one message (ids from `read_messages` detailed format).        |

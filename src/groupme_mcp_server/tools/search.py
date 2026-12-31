@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from fastmcp import Context
 from pydantic import Field
@@ -32,6 +32,11 @@ from groupme_mcp_server.search import (
 )
 from groupme_mcp_server.tools import common
 
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from groupme_mcp_server.client import GroupMeClient
+
 logger = logging.getLogger(__name__)
 
 MAX_SCAN_CAP = 5000
@@ -43,6 +48,56 @@ _EXAMPLE = (
     'search_messages(conversation={"kind": "topic", "parent_group_id": "12345678", '
     '"topic_id": "23456789"}, query="trip", limit=5)'
 )
+
+
+async def scan_history(
+    client: GroupMeClient,
+    conversation: ConversationRef,
+    filters: SearchFilters,
+    *,
+    limit: int,
+    max_messages_scanned: int,
+    on_page: Callable[[SearchScan], Awaitable[None]],
+) -> SearchScan:
+    """Scan one conversation backwards from its newest message.
+
+    Args:
+        client: Open GroupMe client.
+        conversation: The conversation to scan.
+        filters: What to look for.
+        limit: Stop after this many matches.
+        max_messages_scanned: Stop after examining this many messages.
+        on_page: Awaited with the state so far after every fetched page.
+
+    Returns:
+        The completed scan state.
+    """
+    scan = SearchScan()
+    while not scan_complete(scan, limit=limit, max_messages_scanned=max_messages_scanned):
+        if not isinstance(conversation, DirectRef):
+            requested = next_page_size(
+                scan, max_messages_scanned=max_messages_scanned, page_limit=MAX_MESSAGE_LIMIT
+            )
+            page = await client.list_group_messages(
+                common.message_group_id(conversation),
+                before_id=scan.last_scanned_id,
+                limit=requested,
+            )
+        else:
+            requested = None
+            page = await client.list_direct_messages(
+                UserId(conversation.other_user_id), before_id=scan.last_scanned_id
+            )
+        scan = apply_search_page(
+            scan,
+            page,
+            requested=requested,
+            filters=filters,
+            limit=limit,
+            max_messages_scanned=max_messages_scanned,
+        )
+        await on_page(scan)
+    return scan
 
 
 async def search_messages(  # noqa: PLR0913, PLR0917 - the search contract needs each knob; ctx is injected
@@ -94,7 +149,18 @@ async def search_messages(  # noqa: PLR0913, PLR0917 - the search contract needs
     now = datetime.now(tz=UTC)
     detailed = response_format == "detailed"
     filters = SearchFilters(query=query, sender_name=sender_name)
-    scan = SearchScan()
+
+    async def report(scan: SearchScan) -> None:
+        if ctx is not None:
+            # A scan never examines past its cap, so scanned is always a
+            # valid progress value.
+            await ctx.report_progress(
+                scan.scanned,
+                max_messages_scanned,
+                f"Scanned {scan.scanned} of up to {max_messages_scanned} message(s); "
+                f"{len(scan.matches)} match(es) so far.",
+            )
+
     async with common.tool_client(
         _EXAMPLE, not_found_detail=common.not_found_detail_for(conversation)
     ) as client:
@@ -104,38 +170,14 @@ async def search_messages(  # noqa: PLR0913, PLR0917 - the search contract needs
             max_messages_scanned,
             limit,
         )
-        while not scan_complete(scan, limit=limit, max_messages_scanned=max_messages_scanned):
-            if not isinstance(conversation, DirectRef):
-                requested = next_page_size(
-                    scan, max_messages_scanned=max_messages_scanned, page_limit=MAX_MESSAGE_LIMIT
-                )
-                page = await client.list_group_messages(
-                    common.message_group_id(conversation),
-                    before_id=scan.last_scanned_id,
-                    limit=requested,
-                )
-            else:
-                requested = None
-                page = await client.list_direct_messages(
-                    UserId(conversation.other_user_id), before_id=scan.last_scanned_id
-                )
-            scan = apply_search_page(
-                scan,
-                page,
-                requested=requested,
-                filters=filters,
-                limit=limit,
-                max_messages_scanned=max_messages_scanned,
-            )
-            if ctx is not None:
-                # apply_search_page never examines past the cap, so scanned
-                # is always a valid progress value.
-                await ctx.report_progress(
-                    scan.scanned,
-                    max_messages_scanned,
-                    f"Scanned {scan.scanned} of up to {max_messages_scanned} message(s); "
-                    f"{len(scan.matches)} match(es) so far.",
-                )
+        scan = await scan_history(
+            client,
+            conversation,
+            filters,
+            limit=limit,
+            max_messages_scanned=max_messages_scanned,
+            on_page=report,
+        )
         logger.info(
             "Search finished: %d match(es) in %d scanned message(s).",
             len(scan.matches),

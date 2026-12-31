@@ -15,6 +15,7 @@ from groupme_mcp_server.models import (
     MessagePreview,
     ReplyAttachment,
     UnknownAttachment,
+    last_activity,
 )
 from groupme_mcp_server.rendering import (
     EMPTY_HIGHLIGHTS_NOTE,
@@ -27,7 +28,6 @@ from groupme_mcp_server.rendering import (
     build_search_page,
     conversation_summary,
     describe_attachment,
-    last_activity,
     member_highlights,
     member_view,
     merge_conversations,
