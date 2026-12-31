@@ -216,6 +216,8 @@ Mock GroupMe HTTP calls — never hit the real API in tests. Warnings are errors
 - `ci.yml` — lint, ty, test matrix (3.13/3.14 × Linux/macOS/Windows), Horizon
   entrypoint check (runtime dependencies only, like Horizon), stdio end-to-end
   test, build.
+  The required `CI` job passes only if every job in the run succeeded, so a
+  macOS job GitHub never finds a runner for blocks the merge until it is re-run.
 - `codeql.yml`, `scorecard.yml`, `zizmor.yml`, `dependency-review.yml` — security.
 - `live-smoke.yml` — manual-only live GroupMe smoke tests (see "Integration
   tests" above).
