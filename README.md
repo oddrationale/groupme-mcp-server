@@ -97,6 +97,7 @@ There is no shared, multi-user server.
 | Tool                       | What it does                                                                 |
 | -------------------------- | ---------------------------------------------------------------------------- |
 | `list_conversations`       | Merge groups and DMs into one recency-sorted list with last-message previews; groups list their topics. |
+| `find_person`              | Find someone by name across DMs and group member lists, and get the id needed to message them. |
 | `read_messages`            | Read one group, topic, or DM, oldest first, with a `next_before_id` cursor. |
 | `get_conversation_context` | One group's (or topic's) metadata, member list, and recent messages in a single call. |
 | `search_messages`          | Search a conversation's history client-side (GroupMe has no search API), with honest scan accounting. |

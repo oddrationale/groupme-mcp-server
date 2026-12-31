@@ -10,7 +10,7 @@ this repository. Humans: see [CONTRIBUTING.md](CONTRIBUTING.md).
 [Prefect Horizon](https://gofastmcp.com/deployment/prefect-horizon).
 
 **Current state: read, agentic, and write tools implemented**
-(`list_conversations`, `read_messages`, `get_conversation_context`,
+(`list_conversations`, `find_person`, `read_messages`, `get_conversation_context`,
 `search_messages`, `get_highlights`, `send_message`, `react_to_message`),
 including group topics (GroupMe "subgroups") and images from any URL
 (re-hosted on GroupMe's image service through the hardened downloader in
@@ -115,6 +115,7 @@ src/groupme_mcp_server/
   client.py        # imperative shell: async GroupMe HTTP client (httpx2)
   errors.py        # typed GroupMe exception hierarchy
   models.py        # frozen pydantic models of GroupMe payloads
+  people.py        # functional core: name lookup across chats and members
   rendering.py     # functional core: view models + concise/detailed rendering
   search.py        # functional core: client-side search scan logic
   media.py         # imperative shell: hardened image download for re-hosting

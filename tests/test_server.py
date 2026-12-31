@@ -16,6 +16,7 @@ def test_server_instance() -> None:
 
 
 READ_TOOLS = (
+    "find_person",
     "get_conversation_context",
     "get_highlights",
     "list_conversations",

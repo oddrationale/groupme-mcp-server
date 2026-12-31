@@ -32,7 +32,15 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from datetime import datetime
 
-    from groupme_mcp_server.models import Attachment, DirectChat, Member, Message, Topic
+    from groupme_mcp_server.models import (
+        Attachment,
+        DirectChat,
+        Member,
+        Message,
+        Topic,
+        UserId,
+    )
+    from groupme_mcp_server.people import Person
     from groupme_mcp_server.search import SearchScan
 
 ResponseFormat = Literal["concise", "detailed"]
@@ -221,6 +229,49 @@ class MessageSearchPage(GroupMeModel):
     messages_scanned: int
     oldest_message_reached: bool
     next_before_id: str | None = None
+    note: str | None = None
+
+
+class SharedGroup(GroupMeModel):
+    """One group in a ``find_person`` match.
+
+    ``group_id`` and ``nickname`` (the person's name in that group) are
+    detailed-only.
+    """
+
+    name: str
+    group_id: str | None = None
+    nickname: str | None = None
+
+
+class PersonView(GroupMeModel):
+    """One person in a ``find_person`` result.
+
+    ``user_id`` is always present so the match can be messaged.
+    ``other_names`` holds the different nicknames used in other groups.
+    ``shared_groups`` may be shortened in the concise format;
+    ``shared_group_count`` is always the full number.
+    """
+
+    user_id: str
+    name: str
+    other_names: tuple[str, ...] = ()
+    is_you: bool = False
+    has_direct_chat: bool
+    shared_group_count: int
+    shared_groups: tuple[SharedGroup, ...] = ()
+
+
+class PersonPage(GroupMeModel):
+    """The result of ``find_person``: likeliest match first.
+
+    ``total_matches`` counts every match, including any beyond ``limit``.
+    """
+
+    people: tuple[PersonView, ...]
+    total_matches: int
+    direct_chats_checked: int
+    groups_checked: int
     note: str | None = None
 
 
@@ -753,6 +804,90 @@ def build_search_page(
         oldest_message_reached=scan.oldest_reached,
         next_before_id=(str(scan.last_scanned_id) if scan.last_scanned_id is not None else None),
         note=search_note(scan, limit),
+    )
+
+
+CONCISE_SHARED_GROUPS = 5
+"""Shared groups listed per person in the concise format."""
+
+
+def person_view(person: Person, *, my_id: UserId, detailed: bool) -> PersonView:
+    """Render one ``find_person`` match.
+
+    Args:
+        person: The matching person.
+        my_id: The authenticated user's own id.
+        detailed: List every shared group, with ids and nicknames.
+
+    Returns:
+        The person view.
+    """
+    name, *other_names = person.names()
+    shown = person.memberships if detailed else person.memberships[:CONCISE_SHARED_GROUPS]
+    return PersonView(
+        user_id=str(person.user_id),
+        name=name,
+        other_names=tuple(other_names),
+        is_you=person.user_id == my_id,
+        has_direct_chat=person.direct_name is not None,
+        shared_group_count=len(person.memberships),
+        shared_groups=tuple(
+            SharedGroup(
+                name=m.group_name,
+                group_id=str(m.group_id) if detailed else None,
+                nickname=m.nickname if detailed else None,
+            )
+            for m in shown
+        ),
+    )
+
+
+def build_person_page(  # noqa: PLR0913 - the note accounts for everything that was checked
+    matches: Sequence[Person],
+    *,
+    limit: int,
+    my_id: UserId,
+    chats: Sequence[DirectChat],
+    groups: Sequence[Group],
+    listing_cap: int,
+    detailed: bool,
+) -> PersonPage:
+    """Assemble the ``find_person`` result with honest accounting.
+
+    Args:
+        matches: Every match, best first.
+        limit: Maximum people to show.
+        my_id: The authenticated user's own id.
+        chats: The direct chats that were checked.
+        groups: The groups that were checked.
+        listing_cap: Most chats or groups a listing fetches; reaching it
+            means some may not have been checked.
+        detailed: Include the detailed-only fields.
+
+    Returns:
+        The page, with a ``note`` for no matches or anything left out.
+    """
+    notes: list[str] = []
+    if not matches:
+        notes.append(
+            "Nobody matched. Only people in the user's direct chats and groups can be "
+            "found, by the names used there; try a shorter part of the name."
+        )
+    if len(matches) > limit:
+        notes.append(
+            f"Showing {limit} of {len(matches)} matches; use a fuller name or raise limit."
+        )
+    hidden = [group.name for group in groups if group.members is None]
+    if hidden:
+        notes.append(f"GroupMe returned no member list for: {', '.join(hidden)}.")
+    if len(chats) >= listing_cap or len(groups) >= listing_cap:
+        notes.append(f"Only the first {listing_cap} chats and groups were checked.")
+    return PersonPage(
+        people=tuple(person_view(p, my_id=my_id, detailed=detailed) for p in matches[:limit]),
+        total_matches=len(matches),
+        direct_chats_checked=len(chats),
+        groups_checked=len(groups),
+        note=" ".join(notes) or None,
     )
 
 

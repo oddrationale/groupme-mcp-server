@@ -26,7 +26,7 @@ from groupme_mcp_server.settings import get_settings
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
-    from groupme_mcp_server.models import GroupId, GroupRef
+    from groupme_mcp_server.models import DirectChat, Group, GroupId, GroupRef
 
 READ_ONLY_ANNOTATIONS: dict[str, bool] = {
     "read_only_hint": True,
@@ -62,6 +62,59 @@ TOPIC_NOT_FOUND_DETAIL = (
     "destination rather than switching to the parent group's main chat."
 )
 """404 guidance for calls addressed to a topic."""
+
+
+_PAGE_SIZE = 50
+_MAX_PAGES = 100  # safety valve against an upstream that never sends a short page
+
+LISTING_CAP = _PAGE_SIZE * _MAX_PAGES
+"""Most groups, or direct chats, one listing fetches."""
+
+
+async def all_groups(client: GroupMeClient) -> list[Group]:
+    """Fetch every group page (up to a safety cap).
+
+    GroupMe documents ``/groups`` as paginated but does not promise any
+    ordering, so all pages must be seen before sorting locally - stopping
+    early could drop a recently active group that sits on a later page.
+
+    Args:
+        client: Open GroupMe client.
+
+    Returns:
+        The account's groups, with their members, at most ``LISTING_CAP``.
+    """
+    groups: list[Group] = []
+    for page in range(1, _MAX_PAGES + 1):
+        batch = await client.list_groups(page=page, per_page=_PAGE_SIZE)
+        groups.extend(batch)
+        if len(batch) < _PAGE_SIZE:
+            break
+    return groups
+
+
+async def all_chats(client: GroupMeClient, limit: int = LISTING_CAP) -> list[DirectChat]:
+    """Fetch up to ``limit`` direct chats, stitching upstream pages as needed.
+
+    GroupMe documents ``/chats`` as sorted by most recent activity, so it is
+    safe to stop once ``limit`` chats are in hand.
+
+    Args:
+        client: Open GroupMe client.
+        limit: Stop fetching once this many chats are in hand.
+
+    Returns:
+        The most recently active direct chats, in whole pages.
+    """
+    chats: list[DirectChat] = []
+    page = 1
+    while len(chats) < limit:
+        batch = await client.list_chats(page=page, per_page=_PAGE_SIZE)
+        chats.extend(batch)
+        if len(batch) < _PAGE_SIZE:
+            break
+        page += 1
+    return chats
 
 
 def message_group_id(conversation: GroupRef | TopicRef) -> GroupId:

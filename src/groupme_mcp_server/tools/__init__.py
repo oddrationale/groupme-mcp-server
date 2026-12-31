@@ -15,6 +15,7 @@ from groupme_mcp_server.tools.conversations import list_conversations
 from groupme_mcp_server.tools.group_context import get_conversation_context
 from groupme_mcp_server.tools.highlights import get_highlights
 from groupme_mcp_server.tools.messages import read_messages
+from groupme_mcp_server.tools.people import find_person
 from groupme_mcp_server.tools.reactions import react_to_message
 from groupme_mcp_server.tools.search import search_messages
 from groupme_mcp_server.tools.sending import send_message
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from fastmcp import FastMCP
 
 __all__ = [
+    "find_person",
     "get_conversation_context",
     "get_highlights",
     "list_conversations",
@@ -48,6 +50,7 @@ def register_all(mcp: FastMCP) -> None:
     """
     read_tools = (
         list_conversations,
+        find_person,
         read_messages,
         get_conversation_context,
         search_messages,
