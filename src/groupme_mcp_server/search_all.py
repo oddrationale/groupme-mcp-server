@@ -16,8 +16,8 @@ from groupme_mcp_server.models import (
     GroupMeModel,
     GroupRef,
     TopicRef,
+    last_activity,
 )
-from groupme_mcp_server.rendering import last_activity
 from groupme_mcp_server.search import SearchScan
 
 if TYPE_CHECKING:

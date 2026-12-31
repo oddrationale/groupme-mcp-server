@@ -27,6 +27,7 @@ from groupme_mcp_server.models import (
     MentionsAttachment,
     ReplyAttachment,
     TopicRef,
+    last_activity,
 )
 
 if TYPE_CHECKING:
@@ -438,26 +439,6 @@ def describe_attachment(attachment: Attachment) -> str:
     return f"[{attachment.type} attachment]"
 
 
-def last_activity(conversation: Group | DirectChat | Topic) -> datetime | None:
-    """Determine when a conversation last saw message activity.
-
-    The last message's timestamp is preferred over ``updated_at`` because
-    GroupMe bumps ``updated_at`` for metadata changes too; using the message
-    time keeps ordering and ``last_active`` consistent with the displayed
-    last-message preview.
-
-    Args:
-        conversation: A group, direct chat, or topic.
-
-    Returns:
-        The preview message's timestamp, falling back to ``updated_at``, or
-        ``None`` when neither is known.
-    """
-    if conversation.preview is not None and conversation.preview.created_at is not None:
-        return conversation.preview.created_at
-    return conversation.updated_at
-
-
 def sort_conversations(conversations: Iterable[Group | DirectChat]) -> list[Group | DirectChat]:
     """Order conversations by recency, most recently active first.
 
@@ -465,7 +446,7 @@ def sort_conversations(conversations: Iterable[Group | DirectChat]) -> list[Grou
         conversations: Groups and direct chats, in any order.
 
     Returns:
-        A new list sorted by [`last_activity`][groupme_mcp_server.rendering.last_activity]
+        A new list sorted by [`last_activity`][groupme_mcp_server.models.last_activity]
         descending; conversations with no known activity sort last.
     """
 
@@ -525,7 +506,7 @@ def sort_topics(topics: Iterable[Topic]) -> list[Topic]:
 
     Returns:
         A new list sorted by
-        [`last_activity`][groupme_mcp_server.rendering.last_activity]
+        [`last_activity`][groupme_mcp_server.models.last_activity]
         descending; topics with no known activity sort last.
     """
 
