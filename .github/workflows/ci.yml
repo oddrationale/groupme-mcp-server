@@ -159,8 +159,26 @@ jobs:
     runs-on: ubuntu-latest
     needs: [lint, typecheck, test, entrypoint, stdio-e2e, build]
     if: always()
-    permissions: {}
+    permissions:
+      actions: read # list this run's jobs
     steps:
-      - name: Fail if any upstream job did not succeed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
-        run: exit 1
+      # Require success from every job instead of looking for known failures,
+      # and ask the API as well as `needs`: when GitHub never finds a runner for
+      # a matrix job (common on macOS), the API says "cancelled" but
+      # needs.*.result matched none of failure, cancelled, or skipped, so this
+      # check passed with tests that never ran. Re-run the failed jobs to fix it.
+      - name: Fail unless every job in this run succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "needs: \(.key) \(.value.result)"' <<<"$NEEDS"
+          jobs="$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.name != "CI") | "\(.conclusion // .status): \(.name)"')"
+          echo "$jobs"
+          if [ -z "$jobs" ] || grep -qv '^success: ' <<<"$jobs" ||
+            ! jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null; then
+            echo "::error::Not every CI job succeeded. If one never got a runner, re-run the failed jobs."
+            exit 1
+          fi
