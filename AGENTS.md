@@ -11,7 +11,8 @@ this repository. Humans: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **Current state: read, agentic, and write tools implemented**
 (`list_conversations`, `find_person`, `read_messages`, `get_conversation_context`,
-`search_messages`, `get_highlights`, `send_message`, `react_to_message`),
+`search_messages`, `search_all_conversations`, `get_highlights`, `send_message`,
+`react_to_message`),
 including group topics (GroupMe "subgroups") and images from any URL
 (re-hosted on GroupMe's image service through the hardened downloader in
 `media.py`).
@@ -118,6 +119,7 @@ src/groupme_mcp_server/
   people.py        # functional core: name lookup across chats and members
   rendering.py     # functional core: view models + concise/detailed rendering
   search.py        # functional core: client-side search scan logic
+  search_all.py    # functional core: which conversations a wide search covers
   media.py         # imperative shell: hardened image download for re-hosting
   observability.py # stderr logging + opt-in OTel tracing
   tools/           # one module per MCP tool + register_all()

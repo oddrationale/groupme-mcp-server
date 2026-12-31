@@ -21,6 +21,7 @@ READ_TOOLS = (
     "get_highlights",
     "list_conversations",
     "read_messages",
+    "search_all_conversations",
     "search_messages",
 )
 WRITE_TOOLS = ("react_to_message", "send_message")

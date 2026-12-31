@@ -18,6 +18,7 @@ from groupme_mcp_server.tools.messages import read_messages
 from groupme_mcp_server.tools.people import find_person
 from groupme_mcp_server.tools.reactions import react_to_message
 from groupme_mcp_server.tools.search import search_messages
+from groupme_mcp_server.tools.search_all import search_all_conversations
 from groupme_mcp_server.tools.sending import send_message
 
 if TYPE_CHECKING:
@@ -31,6 +32,7 @@ __all__ = [
     "react_to_message",
     "read_messages",
     "register_all",
+    "search_all_conversations",
     "search_messages",
     "send_message",
 ]
@@ -40,7 +42,7 @@ def register_all(mcp: FastMCP) -> None:
     """Register every GroupMe tool on ``mcp``.
 
     Each tool carries honest annotations: the read tools (including the
-    scanning ``search_messages`` and ``get_highlights``) are read-only and
+    scanning ``search_messages`` and ``search_all_conversations``) are read-only and
     idempotent, ``send_message`` is a non-idempotent write, and
     ``react_to_message`` is an idempotent write. All of them talk to the
     external GroupMe API.
@@ -54,6 +56,7 @@ def register_all(mcp: FastMCP) -> None:
         read_messages,
         get_conversation_context,
         search_messages,
+        search_all_conversations,
         get_highlights,
     )
     for fn in read_tools:
