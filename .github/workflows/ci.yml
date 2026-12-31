@@ -64,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest] # macOS: see macos.yml
         python-version: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -164,7 +164,7 @@ jobs:
     steps:
       # Require success from every job instead of looking for known failures,
       # and ask the API as well as `needs`: when GitHub never finds a runner for
-      # a matrix job (common on macOS), the API says "cancelled" but
+      # a matrix job, the API says "cancelled" but
       # needs.*.result matched none of failure, cancelled, or skipped, so this
       # check passed with tests that never ran. Re-run the failed jobs to fix it.
       - name: Fail unless every job in this run succeeded
