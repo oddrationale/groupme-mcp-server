@@ -25,6 +25,7 @@ Run with: ``uv run pytest -m integration --no-cov``
 from __future__ import annotations
 
 import asyncio
+import itertools
 import os
 import uuid
 from dataclasses import dataclass
@@ -257,18 +258,26 @@ async def test_like_unlike_and_highlights(destination: Destination) -> None:
     # schedule per period, so a fresh like can take a while to appear (and an
     # unlike to disappear). Check that real leaderboard data comes back,
     # parsed and attributed to this conversation, not when the cache refreshes.
+    # A period first asked for too soon after the like can stay cached as empty,
+    # so each retry asks for the next period.
+    periods = itertools.cycle(("month", "week", "day"))
+
     async def highlights() -> dict[str, Any] | None:
         result = await call(
             "get_highlights",
-            {**destination.context_args, "period": "month", "response_format": "detailed"},
+            {
+                **destination.context_args,
+                "period": next(periods),
+                "response_format": "detailed",
+            },
         )
         return result if result["top_messages"] else None
 
-    month = await eventually(highlights, "liked messages in this month's highlights")
-    assert month["group_id"] == destination.context_args["group_id"]
-    assert month["topic_id"] == destination.context_args.get("topic_id")
-    assert all(m["message_id"] and m["likes"] >= 1 for m in month["top_messages"])
-    assert month["top_members"]
+    found = await eventually(highlights, "liked messages in any period's highlights")
+    assert found["group_id"] == destination.context_args["group_id"]
+    assert found["topic_id"] == destination.context_args.get("topic_id")
+    assert all(m["message_id"] and m["likes"] >= 1 for m in found["top_messages"])
+    assert found["top_members"]
 
     await call("react_to_message", {**reaction, "action": "unlike"})
     # Unliking again is idempotent too.
@@ -364,14 +373,12 @@ async def test_search_all_finds_a_message_in_the_named_chats_only(
 # --- find_person -------------------------------------------------------------------------------
 
 
-async def test_find_person_finds_a_member_of_the_test_group(
-    live_group_id: GroupId, main_chat_ref: dict[str, str]
-) -> None:
+async def test_find_person_finds_a_member_of_the_test_group(live_group_id: GroupId) -> None:
     # Looks up a name taken from the test group itself. Failure output stays
     # free of other people's names and of the account's other group ids.
     context = await call(
         "get_conversation_context",
-        {"conversation": main_chat_ref, "response_format": "detailed"},
+        {"group_id": live_group_id, "response_format": "detailed"},
     )
     member = context["members"][0]
     found = await call(
