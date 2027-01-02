@@ -7,6 +7,14 @@ this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Do not edit entries by hand — they are regenerated from commit history. See
 [CONTRIBUTING.md](CONTRIBUTING.md#releasing) for how a release is cut.
 
+## [0.6.0](https://github.com/oddrationale/groupme-mcp-server/compare/v0.5.0...v0.6.0) (2027-01-02)
+
+
+### Features
+
+* find people by name across chats and group members ([#107](https://github.com/oddrationale/groupme-mcp-server/issues/107)) ([6eda557](https://github.com/oddrationale/groupme-mcp-server/commit/6eda55746b7982a965dbd22ce28ea39dc4d30ca1))
+* search all conversations at once ([#109](https://github.com/oddrationale/groupme-mcp-server/issues/109)) ([d114d94](https://github.com/oddrationale/groupme-mcp-server/commit/d114d94225be3d99bd4dce6c840e5b20d0110a61))
+
 ## [0.5.0](https://github.com/oddrationale/groupme-mcp-server/compare/v0.4.0...v0.5.0) (2026-12-13)
 
 
